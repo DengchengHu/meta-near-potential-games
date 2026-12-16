@@ -1,11 +1,12 @@
 """Finite two-state games and paired meta-updates; NumPy, Python 3.8."""
+
 from itertools import product
 
 import numpy as np
 
-import service
-from readout import cross_scores, readout_gradients
-from weighting import reference_details, stream
+from core import service
+from core.readout import readout_gradients
+from core.weighting import stream
 
 
 def make_bank(game, cell, size, seed, split):
@@ -22,15 +23,22 @@ def make_bank(game, cell, size, seed, split):
     public = np.clip(rng.normal(0.32, 0.12, (size, 2)), -0.04, 0.68)
     private = rng.normal(size=(size, 2, n)).clip(-3, 3)
     private *= np.where(mask, cell["private_sd"], 0.07)[:, None, :]
-    actions = np.asarray(list(product((0., 1.), repeat=n)))
+    actions = np.asarray(list(product((0.0, 1.0), repeat=n)))
     spin = 2 * actions - 1
     edges = spin * np.roll(spin, -1, axis=1)
     common = public[:, :, None] * spin.sum(axis=1) + cell["interaction"] * edges.sum(axis=1)
-    reward = (common[:, :, :, None] + private[:, :, None, :] * spin
-              + cell["asymmetry"] * edges)
-    hot = np.broadcast_to(np.array([[0.], [1.]]), (2, len(actions)))
-    return dict(a=actions, mask=mask, reward=reward, trans=hot,
-                r_a=reward * actions, r_b=reward * (1 - actions))
+    reward = common[:, :, :, None] + private[:, :, None, :] * spin + cell["asymmetry"] * edges
+    hot = np.broadcast_to(np.array([[0.0], [1.0]]), (2, len(actions)))
+    potential = common + private @ spin.T if cell["asymmetry"] == 0 else None
+    return dict(
+        a=actions,
+        mask=mask,
+        reward=reward,
+        potential=potential,
+        trans=hot,
+        r_a=reward * actions,
+        r_b=reward * (1 - actions),
+    )
 
 
 def tail(budget):
@@ -45,7 +53,8 @@ def gaps_at(processed, cfg):
     return service.best_gaps(processed[2], processed[3], cfg)
 
 
-def query(phi, bank, times, game, target, with_score):
+def query(phi, bank, times, game, target, with_score, *, per_player=False):
+    """Read directions and optional endpoint derivatives along a shared trajectory."""
     x = initial(phi, bank)
     ends = x.copy()
     readouts = tail(target) if with_score else []
@@ -54,7 +63,11 @@ def query(phi, bank, times, game, target, with_score):
     for t in range(last + 1):
         if t in readouts:
             processed, cache = service.process(x, bank, game, cache_readout=True)
-            grad_list.append(readout_gradients(bank, game, processed, cache)[1])
+            if per_player:
+                gradient = readout_gradients(bank, game, processed, cache, per_player=True)
+            else:
+                gradient = readout_gradients(bank, game, processed, cache)[1]
+            grad_list.append(gradient)
             gap_list.append(gaps_at(processed, game))
         elif t < last:
             processed = service.process(x, bank, game)
@@ -83,9 +96,12 @@ def evaluate(phi, bank, budgets, game):
     for budget in budgets:
         by_time = np.stack([values[t] for t in tail(budget)])
         by_player = by_time.mean(axis=0)
-        result[budget] = dict(mean=float(by_player.mean()), worst=float(by_time.max(axis=2).mean()),
-                              special=float(by_player[bank["mask"]].mean()),
-                              ordinary=float(by_player[~bank["mask"]].mean()))
+        result[budget] = dict(
+            mean=float(by_player.mean()),
+            worst=float(by_time.max(axis=2).mean()),
+            special=float(by_player[bank["mask"]].mean()),
+            ordinary=float(by_player[~bank["mask"]].mean()),
+        )
     return result
 
 
@@ -104,21 +120,6 @@ def design(game, size, seed, k, diagnostic=False):
     return times, order, ties, shuffle
 
 
-def allocate(arm, q, geom, score, ties, shuffle):
-    if arm == "uniform":
-        return np.ones(q.shape[:2])
-    if arm == "reference":
-        return geom
-    if arm == "shuffled":
-        return np.take_along_axis(geom, shuffle, axis=1)
-    if arm != "reuse_group":
-        raise ValueError(arm)
-    order = np.lexsort((ties, -score), axis=1)
-    weights = np.empty_like(geom)
-    np.put_along_axis(weights, order, np.sort(geom, axis=1)[:, ::-1], axis=1)
-    return weights
-
-
 def move(phi, direction, game, length=None):
     if length is None:
         delta = game["outer_rate"] * direction
@@ -127,13 +128,3 @@ def move(phi, direction, game, length=None):
         delta = direction * (length / norm) if norm else np.zeros_like(direction)
     proposal = np.clip(phi + delta, -game["outer_box"], game["outer_box"])
     return proposal
-
-
-def train_step(phi, bank, game, spec, draws, arm):
-    times, order, ties, shuffle = draws
-    q, grad, _ = query(phi, bank, times, game, spec["target"], arm == "reuse_group")
-    geom = None if arm == "uniform" else reference_details(q, game)[0]
-    score = cross_scores(q, grad, order) if arm == "reuse_group" else None
-    w = allocate(arm, q, geom, score, ties, shuffle)
-    return move(phi, (w[:, :, None] * q).mean(axis=0), game)
-

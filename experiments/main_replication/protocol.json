@@ -1,0 +1,18 @@
+{
+  "arms": ["uniform", "reference", "shuffled", "reuse_group"],
+  "scenarios": [
+    {"name": "queue_dynamic", "family": "queue", "feedback": 0.36, "private_sd": 0.65},
+    {"name": "queue_exogenous", "family": "queue", "feedback": 0.0, "private_sd": 0.65},
+    {"name": "queue_low_heterogeneity", "family": "queue", "feedback": 0.36, "private_sd": 0.07},
+    {"name": "ring_coordination", "family": "ring", "interaction": 0.10, "asymmetry": 0.0, "private_sd": 1.0},
+    {"name": "ring_directed", "family": "ring", "interaction": 0.10, "asymmetry": 0.15, "private_sd": 1.0},
+    {"name": "ring_anticoordination", "family": "ring", "interaction": -0.10, "asymmetry": 0.0, "private_sd": 1.0}
+  ],
+  "target": 4, "budgets": [0, 1, 2, 4, 8, 12, 20],
+  "checkpoint_every": 5, "finite_difference": 0.000001, "equal_length": 0.01,
+  "tie_tol": 1e-10, "minimum_eligible_tasks": 8, "bootstrap": 20000,
+  "profiles": {
+    "formal": {"first_seed": 63100, "seeds": 32, "train": 64, "test": 512, "probe": 320, "audit": 256, "checkpoints": [0, 25, 50, 100], "probe_checkpoints": [0, 50, 100]},
+    "smoke": {"first_seed": 73100, "seeds": 2, "train": 10, "test": 16, "probe": 80, "audit": 12, "checkpoints": [0, 2, 3], "probe_checkpoints": [0, 3]}
+  }
+}

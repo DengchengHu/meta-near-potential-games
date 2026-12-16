@@ -1,47 +1,54 @@
-"""Fast regression checks for rank assignment, scale, score signs and a shared-start update."""
-from pathlib import Path
+"""Check each study and compare explicit cross-player matrices with the training scores."""
+
 import numpy as np
 
-from allocation import direct, query_scores, ranked
-from diagnostics import match_spread, rms
-from experiment import design, make_bank
-from generators import linear_levels, weights
-from storage import read_json
-from weighting import reference_details
+from core.contribution_matrix import cross_contributions, matrices
+from core.cross_validation import cross_scores, fold_pairs
+from core.inner_solver import design, make_bank, query
+from core.storage import read_json
+from core.weighting import allocate, reference_details
+from experiments.derivative_audit.verify import check as check_derivatives
+from experiments.main_replication.verify import main as check_replication
+from experiments.weight_generation.verify import main as check_weights
+from run import ROOT
 
 
-def main():
-    root = Path(__file__).resolve().parent
-    game, spec = [read_json(root/name) for name in ("game.json","protocol.json")]
+def check_matrices():
+    game = read_json(ROOT / "game.json")
+    spec = read_json(ROOT / "experiments/main_replication/protocol.json")
     for cell in spec["scenarios"]:
-        bank = make_bank(game,cell,8,831,1)
-        draws = design(game,8,831,1)
-        q, s = query_scores(np.zeros((5,2)),bank,draws,game,spec)
-        def w(arm, strength, scores=s):
-            return weights(arm,strength,q,scores,draws,game,spec)
-        ref = reference_details(q,game)[0]
-        np.testing.assert_allclose(w("geo_rank",1), ranked(q,ref,s,draws))
-        np.testing.assert_allclose(w("geo_raw",1), ref)
-        np.testing.assert_allclose(w("direct",1), direct(s,spec["rho_legacy"],0.1,3))
-        ladder = w("rank",0.75)
-        expected = np.tile([0.25,0.625,1,1.375,1.75],(8,1))
-        np.testing.assert_allclose(np.sort(ladder,axis=1),expected)
-        np.testing.assert_allclose(np.sort(w("rank_shuffle",0.75),axis=1),expected)
-        np.testing.assert_allclose(w("rank",0),1)
-        for method, grid in spec["grids"].items():
-            for a in grid:
-                v = w(method,a)
-                assert np.isfinite(v).all() and v.min() >= -1e-12
-                np.testing.assert_allclose(v.mean(axis=1),1,atol=1e-12)
-                assert np.all(np.diff(np.take_along_axis(v,np.argsort(s,axis=1),axis=1),axis=1)>=-1e-10)
-                m1,m2 = match_spread(ladder,v)
-                np.testing.assert_allclose(rms(m1),rms(m2),atol=1e-12)
-        np.testing.assert_allclose(w("direct_norm",1,7*s+0.3),w("direct_norm",1),atol=1e-10)
-        np.testing.assert_allclose(w("direct_norm",1,np.full_like(s,0.1)),1)
-        np.testing.assert_allclose(w("direct_positive",1,-abs(s)),1)
-    np.testing.assert_allclose(linear_levels(1,0.75),1)
-    print("PASS: five games, historical controls, score order, normalized scores, matched spreads")
+        batch = 9
+        bank = make_bank(game, cell, batch, 73201, 1)
+        times, order, ties, shuffle = design(game, batch, 73201, 1)
+        phi = np.zeros((game["players"], 2))
+        q, gradient, _ = query(phi, bank, times, game, spec["target"], True)
+        dg = matrices(phi, bank, game, spec["target"], endpoint=True)[0]
+        _, analytic, _ = query(phi, bank, times, game, spec["target"], True, per_player=True)
+        np.testing.assert_allclose(analytic, dg, atol=1e-12)
+        matrix = cross_contributions(q, dg, order)
+        scores = cross_scores(q, gradient, order)
+        np.testing.assert_allclose(matrix.mean(axis=2), scores, atol=1e-12)
+        geom = reference_details(q, game)[0]
+
+        def assign(values):
+            return allocate("reuse_group", q, geom, values, ties, shuffle)
+
+        np.testing.assert_array_equal(assign(scores), assign(matrix.mean(axis=2)))
+        for target, source in fold_pairs(order, batch):
+            modified = dg.copy()
+            modified[target] += 1
+            altered = cross_contributions(q, modified, order)
+            np.testing.assert_array_equal(altered[target], matrix[target])
+            assert not np.allclose(altered[source], matrix[source])
+            # Independent check of the i,j convention using one off-diagonal entry.
+            z = target[0]
+            expected = -np.dot(q[z, 0], dg[source, 1, 0].mean(axis=0))
+            np.testing.assert_allclose(matrix[z, 0, 1], expected, atol=1e-12)
+    print("PASS: matrix orientation, opposite-fold isolation, row means and assignments")
 
 
 if __name__ == "__main__":
-    main()
+    check_matrices()
+    check_replication()
+    check_weights()
+    check_derivatives()

@@ -1,11 +1,10 @@
 """Allocation of a fixed total multiplier across the player blocks of each task."""
+
 import numpy as np
 
-from experiment import allocate, query
-from readout import cross_scores
-from weighting import reference_details
-
-ARMS = ("uniform", "reuse_group", "fixed_ladder", "direct")
+from core.cross_validation import cross_scores
+from core.inner_solver import query
+from core.weighting import allocate
 
 
 def direct(score, rho, lower, upper):
@@ -29,20 +28,6 @@ def direct(score, rho, lower, upper):
 
 def ranked(q, candidates, score, draws):
     return allocate("reuse_group", q, candidates, score, draws[2], draws[3])
-
-
-def weights_for(arm, q, score, draws, game, spec, ladder, rho):
-    if arm == "uniform":
-        return np.ones(q.shape[:2])
-    if arm == "direct":
-        return direct(score, rho, spec["floor"], spec["ceiling"])
-    if arm == "fixed_ladder":
-        candidates = np.broadcast_to(ladder, q.shape[:2])
-    elif arm == "reuse_group":
-        candidates = reference_details(q, game)[0]
-    else:
-        raise ValueError(arm)
-    return ranked(q, candidates, score, draws)
 
 
 def query_scores(phi, bank, draws, game, spec, use_score=True):

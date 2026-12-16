@@ -1,8 +1,10 @@
 """One common cross-fold score; different ways of generating player multipliers."""
+
 import numpy as np
 
-from allocation import direct, ranked
-from weighting import reference_details
+from core.weighting import reference_details
+
+from .allocation import direct, ranked
 
 
 def linear_levels(n, strength):
@@ -47,21 +49,29 @@ def weights(method, strength, q, score, draws, game, spec):
         shifted = score - score[:, :1]
         centered = shifted - shifted.mean(axis=1, keepdims=True)
         scale = np.max(np.abs(centered), axis=1, keepdims=True)
-        unit = np.divide(centered, scale, out=np.zeros_like(centered),
-                         where=(np.ptp(score, axis=1, keepdims=True) > 0) & (scale > 0))
+        unit = np.divide(
+            centered,
+            scale,
+            out=np.zeros_like(centered),
+            where=(np.ptp(score, axis=1, keepdims=True) > 0) & (scale > 0),
+        )
         return 1 + strength * unit
     positive = np.maximum(score, 0)
     total = positive.sum(axis=1, keepdims=True)
-    normalized = np.divide(shape[1] * positive, total, out=np.ones_like(positive),
-                           where=total > 0)
+    normalized = np.divide(shape[1] * positive, total, out=np.ones_like(positive), where=total > 0)
     return (1 - strength) + strength * normalized
 
 
 def formal_arms(selected):
     arms = {name: (name, value) for name, value in selected.items()}
-    arms.update(uniform=("uniform", 0), rank_fixed075=("rank", 0.75),
-                rank_shuffle=("rank_shuffle", selected["rank"]),
-                direct_legacy=("direct", 1), geo_rank_original=("geo_rank", 1),
-                geo_raw_original=("geo_raw", 1), norm_full=("direct_norm", 1),
-                positive_full=("direct_positive", 1))
+    arms.update(
+        uniform=("uniform", 0),
+        rank_fixed075=("rank", 0.75),
+        rank_shuffle=("rank_shuffle", selected["rank"]),
+        direct_legacy=("direct", 1),
+        geo_rank_original=("geo_rank", 1),
+        geo_raw_original=("geo_raw", 1),
+        norm_full=("direct_norm", 1),
+        positive_full=("direct_positive", 1),
+    )
     return arms

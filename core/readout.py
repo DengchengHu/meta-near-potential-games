@@ -1,11 +1,12 @@
 from itertools import product
 
 import numpy as np
-from service import ROOT2
+
+from core.service import ROOT2
 
 
-def readout_gradients(task, game, processed, cache):
-    """Derivatives at fixed endpoint logits, shaped [task, moved player, state]."""
+def readout_gradients(task, game, processed, cache, *, per_player=False):
+    """Endpoint derivatives. Optionally retain each affected player's gap."""
     grad, _, _, conditional, _ = processed
     pa, pb, joint, diff_v, occ = cache
     a = task["a"]
@@ -36,28 +37,25 @@ def readout_gradients(task, game, processed, cache):
     # The state-independent value offset cancels against the policy score.
     score = ROOT2 * (a[None, None, :, :] - pa[:, :, None, :])
     transition = task["trans"]
-    q_mean = task["reward"].mean(axis=3) + gamma * transition * diff_v.mean(axis=1)[:, None, None]
-    current = np.einsum("bsa,bsai->bsi", joint * q_mean, score) * occ[:, :, None]
 
     # Replace beneficiary j's action with its best response. Its BR value
     # depends on opponents' policies only, so remove its own score term.
-    ratio = ((a[None, None, :, :] == action[:, :, None, :])
-             / np.where(action, pa, pb)[:, :, None, :])
+    ratio = (a[None, None, :, :] == action[:, :, None, :]) / np.where(action, pa, pb)[:, :, None, :]
     br_occ = np.stack([1 - br_hot, br_hot], axis=1)
     br_q = task["reward"] + gamma * transition[None, :, :, None] * br_dv[:, None, None, :]
     terms = joint[:, :, :, None] * ratio * br_q * br_occ[:, :, None, :]
+    if per_player:
+        # Player j's optimal value depends on opponents, never on its own logits.
+        best_deriv = np.einsum("bsaj,bsai->bjis", terms, score)
+        indices = np.arange(n)
+        best_deriv[:, indices, indices, :] = 0
+        q_all = task["reward"] + gamma * transition[None, :, :, None] * diff_v[:, None, None, :]
+        current_terms = joint[:, :, :, None] * q_all * occ[:, :, None, None]
+        current_deriv = np.einsum("bsaj,bsai->bjis", current_terms, score)
+        return (best_deriv - current_deriv) / (1 - gamma)
+    q_mean = task["reward"].mean(axis=3) + gamma * transition * diff_v.mean(axis=1)[:, None, None]
+    current = np.einsum("bsa,bsai->bsi", joint * q_mean, score) * occ[:, :, None]
     all_scores = np.einsum("bsa,bsai->bsi", terms.sum(axis=3), score)
     diagonal = (terms * score).sum(axis=2)
     group = ((all_scores - diagonal) / n - current) / (1 - gamma)
     return (-grad).transpose(0, 2, 1), group.transpose(0, 2, 1)
-
-
-def cross_scores(q, gradient, permutation):
-    """Each task receives a gradient averaged solely over the other fold."""
-    left, right = np.array_split(permutation, 2)
-    if not len(right):
-        raise ValueError("Two-fold scoring requires at least two training tasks")
-    scores = np.empty(q.shape[:2])
-    for target, source in ((left, right), (right, left)):
-        scores[target] = -np.einsum("bis,is->bi", q[target], gradient[source].mean(axis=0))
-    return scores

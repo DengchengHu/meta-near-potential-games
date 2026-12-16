@@ -1,0 +1,10 @@
+{
+ "scenarios":[
+ {"name":"ring_coordination","family":"ring","interaction":0.10,"asymmetry":0,"private_sd":1.0},
+ {"name":"ring_anticoordination","family":"ring","interaction":-0.10,"asymmetry":0,"private_sd":1.0},
+ {"name":"queue_dynamic","family":"queue","feedback":0.36,"private_sd":0.65}],
+ "target":4,"budgets":[0,1,2,4,8,12,20],"ladder":[0.25,0.625,1,1.375,1.75],
+ "near_margin":0.025,"matched_length":0.01,"checkpoint_every":5,
+ "formal":{"first_seed":86100,"seeds":32,"train":64,"cert":64,"probe":96,"audit":128,"hold":256,"test":512,"anchors":[0,50,100],"bootstrap":20000},
+ "smoke":{"first_seed":87100,"seeds":2,"train":6,"cert":6,"probe":6,"audit":8,"hold":8,"test":10,"anchors":[0,1,2],"bootstrap":500}
+}
