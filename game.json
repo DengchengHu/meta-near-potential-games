@@ -1,0 +1,38 @@
+{
+  "master_seed": 20261125,
+  "gamma": 0.5,
+  "mu_hot": 0.5,
+  "players": 5,
+  "base_hot_probability": [
+    0.3,
+    0.62
+  ],
+  "feedback": {
+    "exogenous": 0.0,
+    "dynamic": 0.36
+  },
+  "quality_mean": 0.32,
+  "quality_sd": 0.12,
+  "ordinary_sd": 0.07,
+  "special_sd": 0.65,
+  "station_a_hot_penalty": 0.48,
+  "station_a_queue_cost": 0.08,
+  "station_b_queue_cost": 0.06,
+  "inner_rate": 0.12,
+  "tau": 0.05,
+  "outer_rate": 3.2,
+  "outer_box": 4.0,
+  "reference": {
+    "iterations": 25,
+    "norm_floor": 0.001,
+    "ridge": 0.1,
+    "raw_min": 0.25,
+    "raw_max": 4.0
+  },
+  "budgets": [
+    4,
+    8,
+    12,
+    20
+  ]
+}
